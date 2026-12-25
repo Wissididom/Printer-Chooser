@@ -45,7 +45,7 @@ internal sealed class IppReceiver : JobReceiver
         public int? Finished;
     }
 
-    public IppReceiver()
+    protected override void Listen()
     {
         // Not "localhost": HttpListener would bind that name to one address family only.
         _listener.Prefixes.Add($"http://127.0.0.1:{Program.Port}/");
@@ -89,7 +89,7 @@ internal sealed class IppReceiver : JobReceiver
             }
             catch (Exception e)
             {
-                Console.Error.WriteLine($"printer-chooser: receiving a job failed: {e.Message}");
+                Log.Write($"receiving a job failed: {e.Message}");
                 reply = new IppWriter(request, InternalError).Finish();
             }
 
@@ -101,7 +101,7 @@ internal sealed class IppReceiver : JobReceiver
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine($"printer-chooser: bad request: {e.Message}");
+            Log.Write($"bad request: {e.Message}");
             response.Abort();
         }
     }
@@ -187,8 +187,9 @@ internal sealed class IppReceiver : JobReceiver
     private async Task<ushort> ReceiveAsync(JobRecord record, Stream document)
     {
         var request = record.Request;
-        var job = new PrintJob
+        var job = new PrintJob(NewJobDirectory())
         {
+            Owner = request.GetString("requesting-user-name") ?? "",
             Title = request.GetString("job-name") is { Length: > 0 } title ? title : "Untitled document",
             Copies = Math.Clamp(request.GetInt("copies") ?? 1, 1, 999),
             Media = request.GetString("media"),
@@ -363,10 +364,9 @@ internal sealed class IppReceiver : JobReceiver
         w.Range("", 5000, 120000);
     }
 
-    private static bool UsesLetter()
-    {
-        var locale = new[] { "LC_ALL", "LC_PAPER", "LANG" }
-            .Select(Environment.GetEnvironmentVariable).FirstOrDefault(v => !string.IsNullOrEmpty(v)) ?? "";
-        return locale.Contains("_US") || locale.Contains("_CA");
-    }
+    /// <summary>The locale that determines the default paper size.</summary>
+    public static string PaperLocale => new[] { "LC_ALL", "LC_PAPER", "LANG" }
+        .Select(Environment.GetEnvironmentVariable).FirstOrDefault(v => !string.IsNullOrEmpty(v)) ?? "";
+
+    private static bool UsesLetter() => PaperLocale.Contains("_US") || PaperLocale.Contains("_CA");
 }

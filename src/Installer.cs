@@ -4,6 +4,7 @@ using System.Security;
 using System.Text;
 using Microsoft.Win32;
 using System.Runtime.Versioning;
+using PrinterChooser.Service;
 
 namespace PrinterChooser.Platform;
 
@@ -15,6 +16,8 @@ internal static class Installer
 
     public static void Install()
     {
+        if (ServiceInstaller.IsInstalled)
+            throw new InvalidOperationException("already installed as a service for all users; uninstall that first");
         if (OperatingSystem.IsWindows()) InstallWindows();
         else InstallCups();
         Console.WriteLine($"""
@@ -28,6 +31,20 @@ internal static class Installer
         if (OperatingSystem.IsWindows()) UninstallWindows();
         else UninstallCups();
         Console.WriteLine("Uninstalled. Pick a new default printer in your system settings if you need one.");
+    }
+
+    /// <summary>Stops starting the app at this user's login.</summary>
+    public static void RemoveAutostart()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+            key.DeleteValue(Program.QueueName, throwOnMissingValue: false);
+        }
+        else if (File.Exists(AutostartFile))
+        {
+            File.Delete(AutostartFile);
+        }
     }
 
     // ---- Linux and macOS ----
@@ -81,7 +98,7 @@ internal static class Installer
     {
         if (Command.Run("lpstat", "-v", Program.QueueName).ExitCode == 0 && !Admin("lpadmin", "-x", Program.QueueName))
             throw new InvalidOperationException("removing the printer failed");
-        File.Delete(AutostartFile);
+        RemoveAutostart();
     }
 
     /// <summary>Tries as the current user first; members of the CUPS admin group need nothing more.</summary>
@@ -110,8 +127,29 @@ internal static class Installer
 
     // ---- Windows ----
 
-    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string WindowsKey = @"Software\Microsoft\Windows NT\CurrentVersion\Windows";
+
+    public static readonly string AddPrinterScript = $$"""
+        $name = '{{Program.QueueName}}'
+        if (-not (Get-PrinterPort -Name $name -ErrorAction SilentlyContinue)) {
+          Add-PrinterPort -Name $name -PrinterHostAddress '127.0.0.1' -PortNumber {{Program.Port}}
+        }
+        if (-not (Get-Printer -Name $name -ErrorAction SilentlyContinue)) {
+          Add-Printer -Name $name -DriverName 'Microsoft Print To PDF' -PortName $name
+        }
+        """;
+
+    public static readonly string RemovePrinterScript = $$"""
+        $name = '{{Program.QueueName}}'
+        if (Get-Printer -Name $name -ErrorAction SilentlyContinue) { Remove-Printer -Name $name }
+        if (Get-PrinterPort -Name $name -ErrorAction SilentlyContinue) {
+          # The spooler may hold on to the port for a moment.
+          for ($i = 0; ; $i++) {
+            try { Remove-PrinterPort -Name $name; break } catch { if ($i -ge 10) { throw }; Start-Sleep 1 }
+          }
+        }
+        """;
 
     [SupportedOSPlatform("windows")]
     private static void InstallWindows()
@@ -119,20 +157,21 @@ internal static class Installer
         RunElevated($$"""
             $ErrorActionPreference = 'Stop'
             try {
-              $name = '{{Program.QueueName}}'
-              if (-not (Get-PrinterPort -Name $name -ErrorAction SilentlyContinue)) {
-                Add-PrinterPort -Name $name -PrinterHostAddress '127.0.0.1' -PortNumber {{Program.Port}}
-              }
-              if (-not (Get-Printer -Name $name -ErrorAction SilentlyContinue)) {
-                Add-Printer -Name $name -DriverName 'Microsoft Print To PDF' -PortName $name
-              }
+            {{AddPrinterScript}}
             } catch { exit 1 }
             """, "adding the printer failed; is the Windows feature \"Microsoft Print to PDF\" turned on?");
 
+        MakeDefaultWindows();
+        using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+        key.SetValue(Program.QueueName, $"\"{Executable}\"");
+    }
+
+    [SupportedOSPlatform("windows")]
+    public static void MakeDefaultWindows()
+    {
         // Otherwise Windows makes the last used printer the default.
         using (var key = Registry.CurrentUser.CreateSubKey(WindowsKey)) key.SetValue("LegacyDefaultPrinterMode", 1);
         WindowsPrintSystem.SetDefault(Program.QueueName);
-        using (var key = Registry.CurrentUser.CreateSubKey(RunKey)) key.SetValue(Program.QueueName, $"\"{Executable}\"");
     }
 
     [SupportedOSPlatform("windows")]
@@ -141,18 +180,10 @@ internal static class Installer
         RunElevated($$"""
             $ErrorActionPreference = 'Stop'
             try {
-              $name = '{{Program.QueueName}}'
-              if (Get-Printer -Name $name -ErrorAction SilentlyContinue) { Remove-Printer -Name $name }
-              if (Get-PrinterPort -Name $name -ErrorAction SilentlyContinue) {
-                # The spooler may hold on to the port for a moment.
-                for ($i = 0; ; $i++) {
-                  try { Remove-PrinterPort -Name $name; break } catch { if ($i -ge 10) { throw }; Start-Sleep 1 }
-                }
-              }
+            {{RemovePrinterScript}}
             } catch { exit 1 }
             """, "removing the printer failed");
-        using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        key.DeleteValue(Program.QueueName, throwOnMissingValue: false);
+        RemoveAutostart();
     }
 
     private static void RunElevated(string script, string failure)

@@ -43,10 +43,12 @@ jobs:
           }
           run flow & flow=$!
           run ipp & ipp=$!
+          tests/run-service.sh publish results/service > results/service.log 2>&1 & service=$!
           status=0
           wait $flow || status=1
           wait $ipp || status=1
-          cat results/flow.log results/ipp.log
+          wait $service || status=1
+          cat results/flow.log results/ipp.log results/service.log
           exit $status
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

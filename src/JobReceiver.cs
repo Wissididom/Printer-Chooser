@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Threading.Channels;
+using System.Net.NetworkInformation;
 using PrinterChooser.Platform;
+using PrinterChooser.Service;
 
 namespace PrinterChooser;
 
@@ -16,11 +18,20 @@ internal abstract class JobReceiver : IDisposable
     /// </summary>
     public ChannelReader<PrintJob> Jobs => _jobs.Reader;
 
-    public static JobReceiver Start()
+    private JobSpool? _spool;
+
+    /// <summary>Where to put the next job's files.</summary>
+    protected DirectoryInfo? NewJobDirectory() => _spool?.NewDirectory();
+
+    /// <param name="spool">Where the service keeps jobs; otherwise they are temporary files.</param>
+    public static JobReceiver Start(JobSpool? spool = null)
     {
         try
         {
-            return OperatingSystem.IsWindows() ? new RawReceiver() : new Ipp.IppReceiver();
+            JobReceiver receiver = OperatingSystem.IsWindows() ? new RawReceiver() : new Ipp.IppReceiver();
+            receiver._spool = spool;
+            receiver.Listen();
+            return receiver;
         }
         catch (Exception e) when (e is SocketException or HttpListenerException)
         {
@@ -30,6 +41,8 @@ internal abstract class JobReceiver : IDisposable
     }
 
     protected void Publish(PrintJob job) => _jobs.Writer.TryWrite(job);
+
+    protected virtual void Listen() { }
 
     public abstract void Dispose();
 }
@@ -42,7 +55,7 @@ internal sealed class RawReceiver : JobReceiver
 {
     private readonly TcpListener _listener = new(IPAddress.Loopback, Program.Port);
 
-    public RawReceiver()
+    protected override void Listen()
     {
         _listener.ExclusiveAddressUse = true;
         _listener.Start();
@@ -66,10 +79,8 @@ internal sealed class RawReceiver : JobReceiver
         PrintJob? job = null;
         try
         {
-            job = new PrintJob
-            {
-                Title = OperatingSystem.IsWindows() ? WindowsPrintSystem.GetCurrentJobTitle() ?? "Untitled document" : "Untitled document",
-            };
+            var (title, owner) = GetJobInfo(client);
+            job = new PrintJob(NewJobDirectory()) { Title = title ?? "Untitled document", Owner = owner ?? "" };
             // Status probes connect without sending anything; those are dropped silently.
             if (await job.ReceiveAsync(client.GetStream()))
             {
@@ -78,18 +89,40 @@ internal sealed class RawReceiver : JobReceiver
             }
             else if (new FileInfo(job.FilePath).Length > 0)
             {
-                Console.Error.WriteLine("printer-chooser: ignored a job that is not a PDF");
+                Log.Write("ignored a job that is not a PDF");
             }
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine($"printer-chooser: receiving a job failed: {e.Message}");
+            Log.Write($"receiving a job failed: {e.Message}");
         }
         finally
         {
             job?.Dispose();
         }
     }
+
+    /// <summary>
+    /// The data stream says nothing about the job, so ask the spooler which one it is sending.
+    /// It sends one at a time, so that is ours for as long as it has not closed this connection.
+    /// If it has, the answer may be about the next job and its owner must not be trusted.
+    /// </summary>
+    private static (string? Title, string? Owner) GetJobInfo(TcpClient client)
+    {
+        if (!OperatingSystem.IsWindows()) return default;
+        var info = WindowsPrintSystem.GetCurrentJob();
+        for (var i = 0; info.Title is null && i < 10 && IsOpen(client); i++)
+        {
+            Thread.Sleep(50);
+            info = WindowsPrintSystem.GetCurrentJob();
+        }
+        return IsOpen(client) ? info : (info.Title, null);
+    }
+
+    private static bool IsOpen(TcpClient client) =>
+        IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections().Any(c =>
+            c.State == TcpState.Established
+            && c.LocalEndPoint.Equals(client.Client.LocalEndPoint) && c.RemoteEndPoint.Equals(client.Client.RemoteEndPoint));
 
     public override void Dispose() => _listener.Stop();
 }

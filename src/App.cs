@@ -50,6 +50,7 @@ internal sealed class App(JobReceiver receiver) : Application
                 window.Show();
                 window.Activate();
                 await closed.Task;
+                if (window.IsDecided) job.Complete();
             }
         }
     }

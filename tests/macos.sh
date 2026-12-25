@@ -51,5 +51,38 @@ check "uninstall succeeds" "[ $? = 0 ]"
 check "virtual printer is gone" "! lpstat -e | grep -q PrinterChooser"
 check "launch agent is gone" "[ ! -e ~/Library/LaunchAgents/printer-chooser.plist ]"
 cat "$out/app.log"
+
+# The same for all users. A job of somebody else must not show up here.
+service=/Library/PrinterChooser/printer-chooser
+dialogs() { osascript -e "tell application \"System Events\" to get name of windows of (first process whose unix id is $app)" 2>&1; }
+find "$out/spool" -type f -delete
+"$exe" install --service </dev/null
+check "service install succeeds" "[ $? = 0 ]"
+check "service is not root" '[ "$(ps -o user= -p "$(pgrep -f "^$service service$")" | xargs)" = _lp ]'
+check "property lists are valid" 'plutil -lint /Library/LaunchDaemons/printer-chooser-service.plist /Library/LaunchAgents/printer-chooser-agent.plist'
+check "spool is private" "! ls /var/db/printer-chooser/spool 2>/dev/null"
+"$service" agent >"$out/agent.log" 2>&1 &
+app=$!
+sleep 3
+lp -U nobody -t "Foreign job" "$out/page.txt"
+check "service holds the job of somebody else" "wait_for 'sudo find /var/db/printer-chooser/spool -name details | grep -q .'"
+sleep 5
+check "no dialog for it" '[[ $(dialogs) != *"Choose a printer"* ]]'
+lp -t "Own job" "$out/page.txt"
+check "dialog opens for my own job" "wait_for '[[ \$(dialogs) == *\"Choose a printer\"* ]]'"
+sleep 2
+screencapture -x "$out/service-dialog.png"
+osascript -e "tell application \"System Events\"
+  set frontmost of (first process whose unix id is $app) to true
+  delay 1
+  key code 36
+end tell"
+check "chosen printer receives it" "wait_for target_has_job 200"
+sudo cat /var/db/printer-chooser/service.log
+"$exe" uninstall </dev/null
+check "service uninstall succeeds" "[ $? = 0 ]"
+check "service is gone" "! pgrep -f '^$service service$'"
+check "nothing left behind" '[ -z "$(ls -d /Library/PrinterChooser /var/db/printer-chooser /Library/LaunchDaemons/printer-chooser* /Library/LaunchAgents/printer-chooser* 2>/dev/null)" ]'
+cat "$out/agent.log"
 lpstat -t > "$out/lpstat.txt" 2>&1
 exit $fail

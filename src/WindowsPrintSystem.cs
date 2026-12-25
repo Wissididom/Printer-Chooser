@@ -22,24 +22,24 @@ internal sealed unsafe partial class WindowsPrintSystem : PrintSystem
         }
     }
 
-    /// <summary>The raw data stream carries no title, but the spooler knows which job it is sending.</summary>
-    public static string? GetCurrentJobTitle()
+    /// <summary>The job that the spooler is sending to the virtual printer; nulls if there is none.</summary>
+    public static (string? Title, string? Owner) GetCurrentJob()
     {
-        if (!OpenPrinter(Program.QueueName, out var printer, 0)) return null;
+        if (!OpenPrinter(Program.QueueName, out var printer, 0)) return default;
         try
         {
             EnumJobs(printer, 0, 100, 1, null, 0, out var size, out _);
-            if (size == 0) return null;
+            if (size == 0) return default;
             var buffer = new byte[size];
             fixed (byte* p = buffer)
             {
-                if (!EnumJobs(printer, 0, 100, 1, p, size, out _, out var count)) return null;
+                if (!EnumJobs(printer, 0, 100, 1, p, size, out _, out var count)) return default;
                 var info = (JobInfo1*)p;
                 const uint printing = 0x10;
                 for (var i = 0; i < count; i++)
                     if ((info[i].Status & printing) != 0 && info[i].Document != null)
-                        return new string(info[i].Document);
-                return null;
+                        return (new string(info[i].Document), info[i].User == null ? null : new string(info[i].User));
+                return default;
             }
         }
         finally
