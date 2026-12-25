@@ -30,6 +30,9 @@ internal sealed class ChooserWindow : Window
     private readonly Button _cancel = new() { Content = "Cancel", IsCancel = true };
     private bool _printing;
 
+    /// <summary>False if the dialog only closed because the app or the session is ending.</summary>
+    public bool IsDecided { get; private set; }
+
     public ChooserWindow(PrintJob job)
     {
         _job = job;
@@ -94,7 +97,11 @@ internal sealed class ChooserWindow : Window
         _print.Click += (_, _) => Print();
         _cancel.Click += (_, _) => Close();
         _refresh.Click += (_, _) => LoadPrinters();
-        Closing += (_, e) => e.Cancel = _printing; // the file is still in use
+        Closing += (_, e) =>
+        {
+            e.Cancel = _printing; // the file is still in use
+            IsDecided = e.CloseReason is not (WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown);
+        };
     }
 
     protected override void OnOpened(EventArgs e)

@@ -21,6 +21,26 @@ printer-chooser             # start it right away
 While it runs there is a tray icon with a Quit entry (GNOME only shows it with an
 AppIndicator extension). If it is not running, jobs wait in the print queue.
 
+### For all users of a computer
+
+On a terminal server, or any computer where several people are logged in at once, set it up as
+a service instead:
+
+```sh
+printer-chooser install --service   # needs administrator rights
+```
+
+Everybody is then asked about their own print jobs only, from their next login on. This copies
+the program to a folder that only administrators can change (`/usr/local/libexec/printer-chooser`,
+`/Library/PrinterChooser` or `C:\Program Files\Printer Chooser`), so the original folder is no
+longer needed. To update, run the same command from the new version. `printer-chooser uninstall`
+removes it again for everyone, including jobs that are still waiting. Linux needs systemd.
+
+- Jobs of users who are not logged in wait for up to 24 hours and are then deleted.
+- If you are logged in more than once, the most recent session shows the dialog.
+- If you had set your own default printer before, you may have to pick PrinterChooser yourself
+  on Linux and macOS.
+
 ## Build
 
 Needs the .NET 11 SDK. Publish on the system you are targeting to get a native (AOT) binary;
@@ -43,6 +63,11 @@ executable; the `.dbg` and `.pdb` files are only for debugging.
 
 No custom driver is involved. The app only listens on `127.0.0.1`, port 8639.
 
+With `--service`, the listening part runs as a system service (systemd, launchd or a Windows
+service), because services cannot show windows. An agent in every user's session gets that
+user's jobs over a Unix socket or named pipe, shows the dialog and prints with the user's own
+permissions. The operating system tells the service who each agent belongs to.
+
 ## Limitations
 
 - On Windows, copies, two-sided and color set in the printing application are not passed on.
@@ -50,8 +75,10 @@ No custom driver is involved. The app only listens on `127.0.0.1`, port 8639.
 - Options specific to one printer model, such as stapling, are not available.
 - To the printing application, a job counts as printed once Printer Chooser has it, even if you
   then cancel the dialog.
-- The port is shared by the whole computer. If several people are logged in at once, only
-  the first one's Printer Chooser runs, and it receives everyone's jobs.
+- The port is shared by the whole computer. Without `--service`, if several people are logged
+  in at once, only the first one's Printer Chooser runs, and it receives everyone's jobs.
+- With `--service` on Windows, the print system reports user names without their domain. If a
+  local and a domain account have the same name, neither is asked about jobs under that name.
 
 ## Test
 
@@ -65,12 +92,13 @@ for part in flow ipp; do
   docker run --rm --init -v "$PWD/publish:/app:ro" -v "$PWD/tests:/t:ro" \
     -v /tmp/results:/out printer-chooser-test /t/e2e.sh $part
 done
+tests/run-service.sh publish /tmp/results/service   # runs systemd in the container
 ```
 
 For Windows, use a disposable VM: publish for `win-x64`, copy the output into a folder named
 `app` next to `tests/windows.ps1` and `tests/windows.cmd`, then run `windows.cmd` in the VM.
 It installs a stand-in printer, tests install, printing, canceling and uninstall, and asks
-for administrator rights three times. The stand-in printer "Chooser Test Target" is left behind.
+for administrator rights six times. The stand-in printer "Chooser Test Target" is left behind.
 
 For macOS, `tests/macos.sh <path to printer-chooser> <results folder>` does the same on a
 disposable Mac where sudo needs no password.
