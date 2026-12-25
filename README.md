@@ -54,6 +54,9 @@ Publishing for a different operating system works too, but gives a larger self-c
 executable that is not AOT-compiled. Keep the libraries in the output folder next to the
 executable; the `.dbg` and `.pdb` files are only for debugging.
 
+Add `-p:Version=0.0.2` to give the build a version number. Without it, the .NET default of 1.0.0
+is used. Releases get theirs from the tag.
+
 ## How it works
 
 | | Virtual printer | Printing to the chosen printer |
