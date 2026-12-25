@@ -1,0 +1,2 @@
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends cups cups-client cups-bsd cups-filters cups-ipp-utils ghostscript poppler-utils xvfb xdotool imagemagick openbox fonts-dejavu-core libfontconfig1 libx11-6 libice6 libsm6 libxext6 libxrandr2 libxi6 libxcursor1 libgl1 sudo procps && useradd -m -G lpadmin tester && echo 'tester ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/t

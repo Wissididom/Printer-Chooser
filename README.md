@@ -1,0 +1,73 @@
+# Printer Chooser
+
+Some applications print straight to the default printer without asking. Printer Chooser
+adds a virtual printer that you make the default. Whenever something prints to it, a dialog
+asks which real printer to use, along with copies, two-sided and color.
+
+Written in C# with Avalonia, for Linux, macOS and Windows.
+
+## Install
+
+Build it (see below), put the output folder somewhere permanent, then run as your normal user:
+
+```sh
+printer-chooser install     # add the virtual printer, make it your default, start at login
+printer-chooser             # start it right away
+```
+
+`install` asks for administrator rights if adding a printer needs them.
+`printer-chooser uninstall` reverses it, and `printer-chooser list` shows the printers on offer.
+
+While it runs there is a tray icon with a Quit entry (GNOME only shows it with an
+AppIndicator extension). If it is not running, jobs wait in the print queue.
+
+## Build
+
+Needs the .NET 11 SDK. Publish on the system you are targeting to get a native (AOT) binary;
+that also needs a C toolchain (clang, Xcode command line tools, or the Visual Studio C++ tools).
+
+```sh
+dotnet publish -c Release -r linux-x64 -o publish   # or osx-arm64, win-x64, ...
+```
+
+Publishing for a different operating system works too, but gives a larger self-contained
+executable that is not AOT-compiled. Keep the libraries in the output folder next to the
+executable; the `.dbg` and `.pdb` files are only for debugging.
+
+## How it works
+
+| | Virtual printer | Printing to the chosen printer |
+|---|---|---|
+| Linux, macOS | driverless IPP printer built into the app, added to CUPS | `lp` |
+| Windows | built-in "Microsoft Print To PDF" driver on a local TCP port | PDFium and GDI |
+
+No custom driver is involved. The app only listens on `127.0.0.1`, port 8639.
+
+## Limitations
+
+- On Windows, copies, two-sided and color set in the printing application are not passed on.
+  Set them in the dialog.
+- Options specific to one printer model, such as stapling, are not available.
+- To the printing application, a job counts as printed once Printer Chooser has it, even if you
+  then cancel the dialog.
+- The port is shared by the whole computer. If several people are logged in at once, only
+  the first one's Printer Chooser runs, and it receives everyone's jobs.
+
+## Test
+
+The end-to-end tests run a private CUPS and X server in a container:
+
+```sh
+dotnet publish -c Release -r linux-x64 -o publish
+docker build -t printer-chooser-test tests
+mkdir -p /tmp/results
+for part in flow ipp; do
+  docker run --rm --init -v "$PWD/publish:/app:ro" -v "$PWD/tests:/t:ro" \
+    -v /tmp/results:/out printer-chooser-test /t/e2e.sh $part
+done
+```
+
+For Windows, use a disposable VM: publish for `win-x64`, copy the output into a folder named
+`app` next to `tests/windows.ps1` and `tests/windows.cmd`, then run `windows.cmd` in the VM.
+It installs a stand-in printer, tests install, printing, canceling and uninstall, and asks
+for administrator rights three times. The stand-in printer "Chooser Test Target" is left behind.

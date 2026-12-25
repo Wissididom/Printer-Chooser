@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>printer-chooser</AssemblyName>
+    <RootNamespace>PrinterChooser</RootNamespace>
+    <Version>0.1.0</Version>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ApplicationIcon>assets/icon.ico</ApplicationIcon>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <!-- Native AOT cannot cross-compile between operating systems. When publishing for
+       another OS, fall back to a self-contained single file. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishAot Condition="$(RuntimeIdentifier.StartsWith('win')) And $([MSBuild]::IsOSPlatform('Windows'))">true</PublishAot>
+    <PublishAot Condition="$(RuntimeIdentifier.StartsWith('linux')) And $([MSBuild]::IsOSPlatform('Linux'))">true</PublishAot>
+    <PublishAot Condition="$(RuntimeIdentifier.StartsWith('osx')) And $([MSBuild]::IsOSPlatform('OSX'))">true</PublishAot>
+    <PublishSingleFile Condition="'$(PublishAot)' != 'true'">true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <EmbeddedResource Include="assets/icon.png" LogicalName="icon.png" />
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="162.0.8230" />
+  </ItemGroup>
+</Project>
