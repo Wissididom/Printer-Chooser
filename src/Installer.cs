@@ -198,7 +198,8 @@ internal static class Installer
 
     private static void RunElevated(string script, string failure)
     {
-        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+        // Without an explicit exit code, an error that the script has handled can still count as a failure.
+        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script + "\nexit 0"));
         using var process = Process.Start(new ProcessStartInfo("powershell.exe",
             $"-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand {encoded}")
         {
