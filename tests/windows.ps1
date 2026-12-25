@@ -126,8 +126,11 @@ $print = "Add-Type -AssemblyName System.Drawing; `$d = New-Object Drawing.Printi
     "`$d.add_PrintPage({ param(`$s, `$e) `$e.Graphics.FillRectangle([Drawing.Brushes]::Red, 100, 200, 300, 100) }); `$d.Print()"
 $credential = New-Object Management.Automation.PSCredential $second, (ConvertTo-SecureString $password -AsPlainText -Force)
 Check 'second user can print' {
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($print))
-    $p = Start-Process powershell -Credential $credential -WorkingDirectory 'C:\' -PassThru -Wait -ArgumentList '-NoProfile', '-EncodedCommand', $encoded
+    # A file, because command lines for other users are limited to 1024 characters.
+    $script = 'C:\Users\Public\chooser-print.ps1'
+    Set-Content $script $print
+    $p = Start-Process powershell -Credential $credential -WorkingDirectory 'C:\' -PassThru -Wait -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script
+    Remove-Item $script
     $p.ExitCode -eq 0
 }
 Start-Sleep 3
@@ -145,8 +148,9 @@ Check 'print through the agent' {
     (Child (Dialog) 'Print').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     WaitFor { (Test-Path $result) -and (Get-Item $result).Length -gt 1000 }
 }
-Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'PrinterChooser' } -ErrorAction SilentlyContinue |
-    ForEach-Object { Write-Host "event: $($_.Message)" }
+$events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'PrinterChooser' } -ErrorAction SilentlyContinue)
+$events | ForEach-Object { Write-Host "event: $($_.Message)" }
+Check 'service knew the owner of every job' { -not ($events | Where-Object { $_.Message -like '*without a known owner*' }) }
 
 Check 'service uninstall succeeds' { (Run 'uninstall') -eq 0 }
 Check 'service is gone' { -not (Get-Service PrinterChooser -ErrorAction SilentlyContinue) }
