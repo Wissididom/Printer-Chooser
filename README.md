@@ -71,3 +71,20 @@ For Windows, use a disposable VM: publish for `win-x64`, copy the output into a 
 `app` next to `tests/windows.ps1` and `tests/windows.cmd`, then run `windows.cmd` in the VM.
 It installs a stand-in printer, tests install, printing, canceling and uninstall, and asks
 for administrator rights three times. The stand-in printer "Chooser Test Target" is left behind.
+
+For macOS, `tests/macos.sh <path to printer-chooser> <results folder>` does the same on a
+disposable Mac where sudo needs no password.
+
+GitHub Actions runs all of these on every push to `main` and on pull requests.
+
+## Release
+
+Push a tag such as `v0.1.0`. The release workflow builds and tests every platform with that
+version number, then publishes the downloads with checksums as a GitHub release.
+
+The downloads are not code-signed, so Windows and macOS warn when they are first opened.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The licenses of the bundled libraries are in
+[third-party-licenses](third-party-licenses).

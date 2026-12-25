@@ -110,3 +110,4 @@ Check 'login entry is gone' { -not (Get-ItemProperty 'HKCU:\Software\Microsoft\W
 
 Write-Host "`nDone, $script:failed failed. Results: $out"
 Stop-Transcript | Out-Null
+exit $script:failed

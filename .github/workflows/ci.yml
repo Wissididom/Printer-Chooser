@@ -1,0 +1,143 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+    inputs:
+      version:
+        description: Version to build, without the leading "v"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  VERSION_ARG: ${{ inputs.version && format('-p:Version={0}', inputs.version) || '' }}
+
+jobs:
+  linux:
+    # An older release on purpose: the native binary needs at least the glibc it was built with.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+      - name: Publish and build the test image
+        run: |
+          docker build -q -t printer-chooser-test tests & image=$!
+          dotnet publish -c Release -r linux-x64 -o publish $VERSION_ARG
+          wait $image
+      - name: End-to-end tests
+        run: |
+          mkdir results
+          run() {
+            docker run --rm --init -v "$PWD/publish:/app:ro" -v "$PWD/tests:/t:ro" \
+              -v "$PWD/results:/out" printer-chooser-test /t/e2e.sh "$1" > "results/$1.log" 2>&1
+          }
+          run flow & flow=$!
+          run ipp & ipp=$!
+          status=0
+          wait $flow || status=1
+          wait $ipp || status=1
+          cat results/flow.log results/ipp.log
+          exit $status
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results-linux
+          path: results
+          retention-days: 7
+      - name: Package
+        run: |
+          name=printer-chooser-linux-x64
+          rm -f publish/*.dbg
+          mv publish $name
+          cp -r LICENSE README.md third-party-licenses $name/
+          tar -czf $name.tar.gz $name
+      - uses: actions/upload-artifact@v7
+        with:
+          name: printer-chooser-linux-x64
+          path: printer-chooser-linux-x64.tar.gz
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+      - name: Publish
+        shell: bash
+        run: dotnet publish -c Release -r win-x64 -o publish $VERSION_ARG
+      - name: End-to-end test
+        run: |
+          Start-Service Spooler
+          Copy-Item -Recurse publish tests\app
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\windows.ps1
+          exit $LASTEXITCODE
+      - name: Collect results
+        if: ${{ !cancelled() }}
+        run: Copy-Item -Recurse (Join-Path ([Environment]::GetFolderPath('Desktop')) 'PrinterChooserTest') results
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results-windows
+          path: results
+          retention-days: 7
+      - name: Package
+        run: |
+          $name = 'printer-chooser-win-x64'
+          Remove-Item publish\*.pdb
+          Move-Item publish $name
+          Copy-Item -Recurse LICENSE, README.md, third-party-licenses $name
+          Compress-Archive $name "$name.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: printer-chooser-win-x64
+          path: printer-chooser-win-x64.zip
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+      - name: Publish for Apple Silicon and Intel
+        run: |
+          for rid in osx-arm64 osx-x64; do
+            dotnet publish -c Release -r $rid -o publish/$rid $VERSION_ARG
+          done
+      - name: End-to-end test
+        run: tests/macos.sh "$PWD/publish/osx-arm64/printer-chooser" "$PWD/results"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results-macos
+          path: results
+          retention-days: 7
+      - name: Package
+        run: |
+          for rid in osx-arm64 osx-x64; do
+            name=printer-chooser-$rid
+            rm -rf publish/$rid/*.dSYM publish/$rid/*.pdb
+            mv publish/$rid $name
+            cp -r LICENSE README.md third-party-licenses $name/
+            tar -czf $name.tar.gz $name
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: printer-chooser-macos
+          path: printer-chooser-osx-*.tar.gz
