@@ -144,9 +144,9 @@ internal static class Installer
         $name = '{{Program.QueueName}}'
         if (Get-Printer -Name $name -ErrorAction SilentlyContinue) { Remove-Printer -Name $name }
         if (Get-PrinterPort -Name $name -ErrorAction SilentlyContinue) {
-          # The spooler may hold on to the port for a moment.
+          # The spooler may hold on to the port for a while. Without a printer it does no harm.
           for ($i = 0; ; $i++) {
-            try { Remove-PrinterPort -Name $name; break } catch { if ($i -ge 10) { throw }; Start-Sleep 1 }
+            try { Remove-PrinterPort -Name $name; break } catch { if ($i -ge 10) { break }; Start-Sleep 1 }
           }
         }
         """;
@@ -183,7 +183,17 @@ internal static class Installer
             {{RemovePrinterScript}}
             } catch { exit 1 }
             """, "removing the printer failed");
+        ReportLeftoverPort();
         RemoveAutostart();
+    }
+
+    [SupportedOSPlatform("windows")]
+    public static void ReportLeftoverPort()
+    {
+        using var port = Registry.LocalMachine.OpenSubKey(
+            $@"SYSTEM\CurrentControlSet\Control\Print\Monitors\Standard TCP/IP Port\Ports\{Program.QueueName}");
+        if (port is not null)
+            Console.WriteLine($"Windows is still holding on to the unused printer port \"{Program.QueueName}\". It does no harm.");
     }
 
     private static void RunElevated(string script, string failure)

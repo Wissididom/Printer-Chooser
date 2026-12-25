@@ -337,15 +337,17 @@ internal static class ServiceInstaller
             key.DeleteValue(Program.QueueName, throwOnMissingValue: false);
         RunScript($$"""
             Stop-Service -Name '{{name}}' -Force
-            sc.exe delete '{{name}}' | Out-Null
-            if ($LASTEXITCODE) { throw 'removing the service failed' }
             Get-Process -Name printer-chooser -ErrorAction SilentlyContinue |
               Where-Object { $_.Path -eq '{{TargetExecutable}}' -and $_.Id -ne {{Environment.ProcessId}} } | Stop-Process -Force
             {{Installer.RemovePrinterScript}}
             if ([Diagnostics.EventLog]::SourceExists('{{name}}')) { Remove-EventLog -Source '{{name}}' }
             $jobs = "$env:SystemRoot\System32\config\systemprofile\AppData\Local\PrinterChooser"
             if (Test-Path $jobs) { Remove-Item -Recurse -Force $jobs }
+            # Last, so that uninstalling can be repeated if something above fails.
+            sc.exe delete '{{name}}' | Out-Null
+            if ($LASTEXITCODE) { throw 'removing the service failed' }
             """);
+        Installer.ReportLeftoverPort();
     }
 
     [SupportedOSPlatform("windows")]
