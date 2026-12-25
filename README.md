@@ -79,7 +79,7 @@ GitHub Actions runs all of these on every push to `main` and on pull requests.
 
 ## Release
 
-Push a tag such as `v0.1.0`. The release workflow builds and tests every platform with that
+Push a tag such as `v0.0.1`. The release workflow builds and tests every platform with that
 version number, then publishes the downloads with checksums as a GitHub release.
 
 The downloads are not code-signed, so Windows and macOS warn when they are first opened.

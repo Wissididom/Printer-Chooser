@@ -4,7 +4,7 @@
     <TargetFramework>net11.0</TargetFramework>
     <AssemblyName>printer-chooser</AssemblyName>
     <RootNamespace>PrinterChooser</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.0.1</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
