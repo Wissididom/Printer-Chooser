@@ -21,7 +21,10 @@ check "stand-in printer exists" "lpstat -e | grep -qx Target"
 "$exe" install </dev/null
 check "install succeeds" "[ $? = 0 ]"
 check "virtual printer is the default" "lpstat -d | grep -q PrinterChooser"
-check "list omits the virtual printer" '[ "$("$exe" list)" = Target ]'
+# macOS may also discover the stand-in printer on the network and list it a second time.
+printers=$("$exe" list)
+check "list has the real printer" 'grep -qx Target <<<"$printers"'
+check "list omits the virtual printer" '! grep -q PrinterChooser <<<"$printers"'
 check "launch agent is valid" 'plutil -lint ~/Library/LaunchAgents/printer-chooser.plist'
 
 "$exe" >"$out/app.log" 2>&1 &
